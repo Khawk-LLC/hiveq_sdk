@@ -4,6 +4,7 @@ from datetime import datetime as datetime
 from hiveq.flow.config import EventType as EventType
 from hiveq.flow.data.data_types import Bar as Bar, CustomData as CustomData, ImbalanceData as ImbalanceData, IndexPrice as IndexPrice, QuoteTick as QuoteTick, SnapData as SnapData, TimerEventData as TimerEventData, TradeTick as TradeTick
 from hiveq.flow.oms.sigma.types import SigmaOrder as Order, SigmaPosition as Position
+from hiveq.flow.oms.sigma.types.multileg import SigmaMultilegEvent as SigmaMultilegEvent
 from hiveq.flow.utils.timezone_utils import get_configured_timezone as get_configured_timezone, nanos_to_local_datetime as nanos_to_local_datetime
 from typing import Any
 
@@ -108,3 +109,33 @@ class ImbalanceEvent(Event):
     imbalance: ImbalanceData
     type: EventType = ...
     def data(self) -> ImbalanceData: ...
+
+class ParamChange:
+    """One strategy parameter change."""
+    name: str
+    old_value: Any
+    new_value: Any
+
+class ParamChangeEvent(Event):
+    """Delivered to ``on_param_change(ctx, event)`` when a parameter changes.
+
+    Fires for ``deployment.set_params()``, the viewer, and the strategy's own
+    ``ctx.strategy_config.params[name] = value``; not when the value written is
+    the one already held. The parameter is already updated when the hook runs.
+    A value that comes back from the engine can be a string -- cast it.
+    """
+    param_change: ParamChange
+    type: EventType = ...
+    def data(self) -> ParamChange: ...
+
+class MultilegEvent(Event):
+    """Delivered to ``on_multileg(ctx, event)`` for every transition of a
+    package placed with ``ctx.place_multileg_order``. ``event.data()`` is a
+    ``SigmaMultilegEvent``: ``event_type`` (NEW_REQUEST, ACCEPTED, LEG_FILL,
+    PARTIALLY_FILLED, FILLED, REPLACE_REQUEST, REPLACED, REPLACE_REJECTED,
+    CANCEL_REQUEST, CANCELLED, CANCEL_REJECTED, REJECTED), the package snapshot
+    ``order``, and for LEG_FILL the leg fill (already in the leg's position).
+    """
+    multileg_event: SigmaMultilegEvent
+    type: EventType = ...
+    def data(self) -> SigmaMultilegEvent: ...

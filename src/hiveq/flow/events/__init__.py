@@ -135,6 +135,9 @@ from .event_types import (
     OrderEvent,
     PositionEvent,
     TimerEvent,
+    ParamChange,
+    ParamChangeEvent,
+    MultilegEvent,
 )
 
 __all__ = [
@@ -153,4 +156,7 @@ __all__ = [
     "OrderEvent",
     "PositionEvent",
     "TimerEvent",
+    "ParamChange",
+    "ParamChangeEvent",
+    "MultilegEvent",
 ]
