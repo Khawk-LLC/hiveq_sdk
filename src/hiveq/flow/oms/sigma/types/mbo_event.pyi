@@ -1,0 +1,53 @@
+from datetime import datetime as datetime
+from hiveq.flow.utils.timezone_utils import get_configured_timezone as get_configured_timezone, nanos_to_local_datetime as nanos_to_local_datetime
+
+class SigmaMboEvent:
+    """One market-by-order (MBO) book event, exactly as the feed published it:
+    an add / modify / remove of a single resting order, or a clear of the whole
+    book for the symbol. The engine keeps no book for the strategy and does not
+    say which price level changed -- build the book from these events (key the
+    orders by ``order_key``), or read ``ctx.instrument(...)``'s aggregated depth
+    instead.
+    """
+    def __init__(self, symbol: str, sigma_mbo) -> None: ...
+    @property
+    def symbol(self) -> str:
+        """Contract the feed published the event for -- the RESOLVED outright
+        contract (e.g. ``"ESZ5"``), never the continuous alias you subscribed with."""
+        ...
+    @property
+    def action(self) -> str:
+        """``"ADD"`` (new resting order), ``"MODIFY"`` (price and/or size changed;
+        size 0 means it left the book), ``"REMOVE"`` (cancelled or traded away) or
+        ``"CLEAR"`` (drop every order for ``symbol``; also sent first on a book reset)."""
+        ...
+    @property
+    def order_key(self) -> str:
+        """The feed's identity for the order. Empty for CLEAR."""
+        ...
+    @property
+    def price(self) -> float:
+        """Order price; for MODIFY the new price. Not set on REMOVE/CLEAR --
+        look the order up by ``order_key``."""
+        ...
+    @property
+    def size(self) -> float:
+        """Resting size; for MODIFY the new size."""
+        ...
+    @property
+    def is_buy(self) -> bool: ...
+    @property
+    def side(self) -> str:
+        """``"BID"`` or ``"ASK"``."""
+        ...
+    @property
+    def ts_event(self) -> int | None:
+        """Source (exchange/vendor) time in ns, or ``None`` when the feed carries
+        no stamp (live Activ feed)."""
+        ...
+    @property
+    def ts_init(self) -> int | None: ...
+    @property
+    def time(self) -> datetime | None: ...
+    @property
+    def time_utc(self) -> datetime | None: ...

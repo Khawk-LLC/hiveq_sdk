@@ -92,6 +92,12 @@ class PrefetchContext:
             symbols = [symbols]
         self._subscribed_symbols.extend(symbols)
 
+    def subscribe_mbo(self, symbols: List[str], asset_type=None, **kwargs):
+        """Capture market-by-order (MBO) subscription request without executing."""
+        if isinstance(symbols, str):
+            symbols = [symbols]
+        self._subscribed_symbols.extend(symbols)
+
     def subscribe_data(self, data_id: str = None, signals: List[str] = None, **kwargs):
         """Capture custom data subscription with signal filter.
 

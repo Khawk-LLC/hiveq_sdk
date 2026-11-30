@@ -5,6 +5,7 @@ from hiveq.flow.config import EventType as EventType
 from hiveq.flow.data.data_types import Bar as Bar, CustomData as CustomData, ImbalanceData as ImbalanceData, IndexPrice as IndexPrice, QuoteTick as QuoteTick, SnapData as SnapData, TimerEventData as TimerEventData, TradeTick as TradeTick
 from hiveq.flow.oms.sigma.types import SigmaOrder as Order, SigmaPosition as Position
 from hiveq.flow.oms.sigma.types.multileg import SigmaMultilegEvent as SigmaMultilegEvent
+from hiveq.flow.oms.sigma.types.mbo_event import SigmaMboEvent as SigmaMboEvent
 from hiveq.flow.utils.timezone_utils import get_configured_timezone as get_configured_timezone, nanos_to_local_datetime as nanos_to_local_datetime
 from typing import Any
 
@@ -139,3 +140,13 @@ class MultilegEvent(Event):
     multileg_event: SigmaMultilegEvent
     type: EventType = ...
     def data(self) -> SigmaMultilegEvent: ...
+
+class MboEvent(Event):
+    """Delivered to ``on_mbo(ctx, event)`` for each market-by-order book event
+    on a symbol passed to ``ctx.subscribe_mbo``. ``event.data()`` is a
+    ``SigmaMboEvent`` -- the feed's add / modify / remove / clear for one order,
+    as published. Keeping a book from these events is up to the strategy.
+    """
+    mbo: SigmaMboEvent
+    type: EventType = ...
+    def data(self) -> SigmaMboEvent: ...

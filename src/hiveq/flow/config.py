@@ -204,6 +204,8 @@ class EventType(Enum):
     PARAM_CHANGE = "PARAM_CHANGE"
     # Multileg (spread) package transitions -> on_multileg
     MULTILEG = "MULTILEG"
+    # Market-by-order book event (ctx.subscribe_mbo) -> on_mbo
+    MBO = "MBO"
 
 
 class EventLogType(Enum):

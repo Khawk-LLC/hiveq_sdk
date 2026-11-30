@@ -7,6 +7,7 @@ from hiveq.flow.oms.sigma.types.fill import SigmaFill
 from hiveq.flow.oms.sigma.types.bar import SigmaBar
 from hiveq.flow.oms.sigma.types.trade_tick import SigmaTradeTick
 from hiveq.flow.oms.sigma.types.quote_tick import SigmaQuoteTick
+from hiveq.flow.oms.sigma.types.mbo_event import SigmaMboEvent
 from hiveq.flow.oms.sigma.types.snap import SigmaSnapData
 from hiveq.flow.oms.sigma.types.custom_data import SigmaCustomData
 from hiveq.flow.oms.sigma.types.trade_stats import SigmaTradeStats
@@ -24,6 +25,7 @@ __all__ = [
     "SigmaBar",
     "SigmaTradeTick",
     "SigmaQuoteTick",
+    "SigmaMboEvent",
     "SigmaSnapData",
     "SigmaCustomData",
     "SigmaTradeStats",
