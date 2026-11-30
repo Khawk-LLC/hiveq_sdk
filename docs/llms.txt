@@ -1589,7 +1589,7 @@ Plain snapshot (a tuple in field order symbol, action, order_key, is_buy, price,
 - `MODIFY` — the order's price and/or size changed; `price`/`size` are the new values. Size `0` means it left the book.
 - `REMOVE` — cancelled or fully traded away. `price`/`size` are not set: look the order up by `order_key`.
 - `CLEAR` — drop every order for `symbol`. Sent first when a book starts or resets (session start, feed resync), followed by the resting orders as `ADD`s in queue order.
-- `ts_event` is `None` when the feed carries no source stamp (the live feed); the backtest replay stamps every event. `ctx.now()` is **not** advanced by MBO events — use `ts_event`.
+- `ts_event` is set on every event: the exchange stamp in backtests; live, the exchange transaction time when the feed sends it, else the time the update was received. `ctx.now()` is **not** advanced by MBO events — use `ts_event`.
 
 ```python
 class BookStrategy:

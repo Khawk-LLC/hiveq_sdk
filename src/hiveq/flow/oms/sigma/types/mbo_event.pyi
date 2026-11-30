@@ -45,8 +45,9 @@ class SigmaMboEvent:
         ...
     @property
     def ts_event(self) -> int | None:
-        """Source (exchange/vendor) time in ns, or ``None`` when the feed carries
-        no stamp (live Activ feed)."""
+        """Event time in ns since the epoch: the exchange stamp in backtests; live,
+        the exchange transaction time when the feed sends it, else the receive
+        time. ``None`` only when nothing stamped the event."""
         ...
     @property
     def ts_init(self) -> int | None: ...
