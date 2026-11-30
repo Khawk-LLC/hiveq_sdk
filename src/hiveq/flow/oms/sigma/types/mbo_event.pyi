@@ -8,6 +8,9 @@ class SigmaMboEvent:
     say which price level changed -- build the book from these events (key the
     orders by ``order_key``), or read ``ctx.instrument(...)``'s aggregated depth
     instead.
+
+    A plain snapshot (a tuple: symbol, action, order_key, is_buy, price, size,
+    ts_event) -- safe to keep after the callback.
     """
     def __init__(self, symbol: str, sigma_mbo) -> None: ...
     @property

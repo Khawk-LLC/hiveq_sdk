@@ -1581,6 +1581,7 @@ Order of events for one execution: one `LEG_FILL` per leg (the last one already 
 One market-by-order book event, exactly as the feed published it. The engine keeps
 no book for the strategy and does not report which price level changed: maintain
 your own book keyed by `order_key`, or read the aggregated depth instead.
+Plain snapshot (a tuple in field order symbol, action, order_key, is_buy, price, size, ts_event) — safe to keep after the callback.
 
 `symbol:str` (resolved outright contract, e.g. `"ESZ5"` — never the continuous alias) · `action:str` (`ADD` `MODIFY` `REMOVE` `CLEAR`) · `order_key:str` (empty for CLEAR) · `price:float` · `size:float` · `is_buy:bool` · `side:str` (`"BID"`|`"ASK"`) · `ts_event:int(ns)?` · `ts_init:int(ns)?` · `time/time_utc:datetime?`
 
