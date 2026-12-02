@@ -25,7 +25,7 @@ Reference appendix rather than guessing — the platform fetches the data at run
 | 6 | The `Event` object — the small wrapper every callback receives. |
 | 7 | Event payloads — what `event.data()` returns, per `event.type`. The field tables (SigmaBar, SigmaPosition, SigmaOrder, SigmaFill, SigmaTradeTick, SigmaQuoteTick, SigmaSnapData, TimerEventData, SigmaCustomData, SigmaInstrument, IndexPrice, Rollover, EXECUTOR_EVENT/SECURITY_EVENT, SigmaMultilegEvent/SigmaMultilegOrder, SigmaMboEvent). |
 | 8 | Portfolio API — `SigmaPortfolio` / `SigmaGlobalPortfolio` shared surface. |
-| 9 | `data_configs` schema — `type='hiveq_historical'` and `type='csv'`, dataset/schema catalog pointers; §9.4 the backtest fill model (which bar fills an order, when acks arrive, bar vs tick mode). |
+| 9 | `data_configs` schema — `type='hiveq_historical'` and `type='csv'`, dataset/schema catalog pointers; §9.4 the backtest fill model (which bar fills an order, when acks arrive, bar vs tick mode); §9.5 `type='hiveq'` live custom data for LiveSim (topic + key). |
 | 10 | Results — `Run` handle, `report()`, `positions()`/`trades()`/`tearsheet()`/`event_logs()`/`logs()`, quantstats, phantom-PnL canary checks. |
 | 11 | Remote deploy + observability (`hiveq.flow.jobs`) — generic `submit`/observe, plus `deploy_job` (§11.6) for deploying an arbitrary fetch/compute/publish script with `requirements` and a recurring `Schedule`; training jobs (§11.7): the 5 MiB request limit, training-data uploads and reusing data by input id. |
 | 12 | Enums — exact members and `.value` strings. |
@@ -984,7 +984,8 @@ ctx.subscribe_trades(symbols: List[str], asset_type: AssetType = AssetType.EQUIT
 #   The only real duplication risk is listing two overlapping tick schemas in
 #   data_configs — use exactly one tick schema (eq_trades OR fut_trades) per symbol.
 ctx.subscribe_data(data_id: str, signals: List[str] = None)               # custom / signal data → on_custom_data
-#   data_id must match the 'id' field in data_configs (CSV or HIVEQ_QUANT_SIGNALS).
+#   data_id must match the 'id' field in data_configs (CSV or HIVEQ_QUANT_SIGNALS;
+#   in LiveSim, the 'id' of a type='hiveq' topic entry, §9.5).
 #   For historical HIVEQ_QUANT_SIGNALS filtering, put signal names in the
 #   matching data_configs entry's 'symbols' list. The optional signals argument
 #   is a subscription hint used by runtimes that support dynamic prefetch; do
@@ -1700,7 +1701,7 @@ Keep the source name and the selected signal names distinct:
 ```text
 id       = user-chosen logical source name; referenced by ctx.subscribe_data()
 symbols  = existing signal names selected from the historical dataset
-key      = live transport topic key; normally supplied by deployment metadata
+key      = live distributor key in a LiveSim 'hiveq' entry's topic_configs (§9.5)
 ```
 
 For example, `id='my_signals'` names the configured source, while
@@ -1914,6 +1915,56 @@ The subscribed data selects how the paper broker fills orders (§A.3): **bar mod
 **Tick mode.** Orders are processed against the recorded trade stream, including the bid/ask carried on it, after the paper broker's simulated execution latency (20 ms by default). A MARKET buy fills at the ask and a sell at the bid as of the fill time, not at a trade print; fills typically land a few tens of milliseconds after the send (AAPL at the open: 33 ms and 77 ms). `ORDER_SUBMITTED` / `ORDER_ACCEPTED` / `ORDER_FILLED` arrive together, stamped with the fill time. Use tick mode when callback timing or intra-minute prices matter. Adding a bars schema next to a trades schema keeps tick fills: bars then only drive `on_bar`.
 
 ---
+
+### 9.5 `type='hiveq'` — live custom data (LiveSim, Python and native)
+
+LiveSim does **not** read `hiveq_historical` entries: its deploy accepts only
+`type` `'hiveq'`, `'csv'` and `'live'`, so the backtest shape of a custom/signal
+source is rejected (400). A live custom-data source subscribes to a
+**distributor topic** instead of querying a dataset. Keep the same `id` in both
+so the strategy code does not change between backtest and LiveSim.
+
+```python
+# Backtest (§9.1): query the dataset
+{'type': 'hiveq_historical', 'id': 'early_imb',
+ 'dataset': 'HIVEQ_US_EQ', 'schema': ['early_imbalance'], 'symbols': ['JPM', 'IBM']}
+
+# LiveSim: subscribe to the live topic, one topic_configs entry per key
+{'type': 'hiveq', 'id': 'early_imb',
+ 'topic_configs': [
+     {'topic': 'market_data.equity.early_imb', 'key': 'JPM'},
+     {'topic': 'market_data.equity.early_imb', 'key': 'IBM'},
+ ]}
+```
+
+| key | type | notes |
+|---|---|---|
+| `type` | str | `'hiveq'` |
+| `id` | str | logical source id; must equal `ctx.subscribe_data(data_id=...)` (Python) or the id a native strategy passes to `registerUserData` / its data-id param. Unique per deployment. No commas, brackets or newlines. |
+| `topic_configs` | list[dict] | each `{'topic': str, 'key': str}`. `key` is the publisher's row key (usually the trading symbol). Use **one topic per `id`**; repeat the entry once per key. Native also accepts `'keys': [...]` on an entry. |
+| `payload_filters` | dict (opt) | **Python LiveSim only**: `{column: value}` equality filters on the row payload. Native deployments reject it. |
+| `enabled` | bool (opt) | default `True`; `False` drops the entry. |
+| `host` / `port` / `transport` | (opt) | **omit**. The platform routes to its own distributor. Only set them when told to use a specific endpoint; native supports `transport='websocket'` only. |
+
+Rows arrive at `on_custom_data` (Python, §7.9: `event.data().column_data(name)`)
+or `onUserData` (native) exactly as in a backtest.
+
+Rules an agent must follow:
+- Never invent topic names: use the topic the data publisher documents (e.g.
+  `market_data.equity.early_imb` for the early imbalance feed, 13:59–15:50 ET).
+  `dataset`/`schema`/`symbols`/`filters` are **historical** keys and do nothing
+  on a live `'hiveq'` entry.
+- Keys must be explicit. An empty `topic_configs` or an entry without `key`
+  is rejected.
+- Do not add a market-data entry to pick a feed: the LiveSim container owns its
+  market data, and source keys from the deployer are ignored.
+- On native (C++ plugin) LiveSim the platform converts each entry to Sigma's
+  internal form, which is what appears in engine logs:
+  `{'type': 'live', 'data_type': 'custom', 'id': 'early_imb', 'filters':
+  {'adapter': 'HiveQUserDataAdapter', 'passThrough': 'true',
+  'distributorTransport': 'websocket',
+  'distributorTopic': 'market_data.equity.early_imb', 'subscribeKeys': 'JPM,IBM'}}`.
+  Write the `'hiveq'` form; you do not hand-write this one.
 
 ## 10. Results
 
@@ -2874,7 +2925,7 @@ These names are separate and are not interchangeable:
 | logical source `id` | `SignalTest`, `es_mm_zones` | `ctx.subscribe_data(id)` or a strategy's `zoneSignalDataId` |
 | historical selector | `Prillach_MC_ES`, `intraday_ES_zones_2_v1`, or `ES.v.0` | `data_configs[].symbols` |
 | dataset/schema | `HIVEQ_QUANT_SIGNALS` / `signals` | chooses the registered data source |
-| live transport key/topic | deployment-specific | live distributor metadata; normally not configured by a historical backtest user |
+| live topic / key | `market_data.equity.early_imb` / `JPM` | LiveSim only: `{'type': 'hiveq', 'id': ..., 'topic_configs': [{'topic': ..., 'key': ...}]}` (§9.5) |
 
 The analytics sources are also distinct:
 
