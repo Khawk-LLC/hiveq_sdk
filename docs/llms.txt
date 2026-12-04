@@ -389,8 +389,10 @@ so bars do not become a synthetic fill source.
 can also receive every market-by-order event: call `ctx.subscribe_mbo([...])`
 in `on_start` and define `on_mbo` (§4, §7.16). Each event is one order's
 add / modify / remove (or a whole-book clear) exactly as the feed published it
-— the engine keeps no book for you and does not say which price level changed;
-keep the book yourself, keyed by `order_key`. A liquid CME contract produces
+(L3). The current book is `ctx.instrument(sym).orderBookDepth`: the top L2
+levels, each with its queue (`level.orders`, front first, under the same
+`order_key`), so `on_mbo` says which order changed and the depth shows where it
+stood. A liquid CME contract produces
 hundreds of events per second, so keep `on_mbo` cheap. In backtest the MBO
 replay covers the contracts and window of the `fut_trades` request, so
 subscribe trades for the same symbol too.
@@ -1548,7 +1550,9 @@ signal = json.loads(normalized)
 ```
 
 ### 7.10 SigmaInstrument  (`ctx.instrument(symbol, asset_type)`)
-`symbol:str` · `last_bar:Bar?` · `multiplier:float` · `exchange` · `min_tick:float` · `asset_type:AssetType` · `current_contract:str`(resolved contract for continuous) · `security_details` · `native_instrument_id` · `orderBookDepth` · `hasOrderBookDepth:bool` · `tradeStats:SigmaTradeStats?`(`symbol,open,high,low,close,volume,prev_close`)
+`symbol:str` · `last_bar:Bar?` · `multiplier:float` · `exchange` · `min_tick:float` · `asset_type:AssetType` · `current_contract:str`(resolved contract for continuous) · `security_details` · `native_instrument_id` · `orderBookDepth:OrderBookDepth?` · `hasOrderBookDepth:bool` · `tradeStats:SigmaTradeStats?`(`symbol,open,high,low,close,volume,prev_close`)
+
+`orderBookDepth` is the L2 book: `bids`/`asks` are the top 10 levels (`price`, `size`, `count`), best first; `bestBid`/`bestAsk`/`bestBidSize`/`bestAskSize`, `isValid`. Each level's `orders` is its queue — the L3 orders at that price, front first, as `order_key` + `size` (the same `order_key` `on_mbo` reports); empty when the feed has no per-order data. A level exists only while its queue has orders.
 
 ### 7.11 IndexPrice
 `symbol:str` · `price:float` · `ts_event:int` · `ts_init:int`
@@ -1579,9 +1583,10 @@ Plain snapshots — safe to keep after the callback.
 Order of events for one execution: one `LEG_FILL` per leg (the last one already shows `status` FILLED / PARTIALLY_FILLED), then `FILLED` or `PARTIALLY_FILLED`. Each package ends with exactly one of `FILLED`, `CANCELLED`, `REJECTED`. `cancel_multileg_order` / `modify_multileg_order` return `False` when the package is no longer open (already filled or cancelled), before `ACCEPTED`, or while a cancel is pending. Live, a cancel that races a venue fill gets the fills first (booked), then `CANCEL_REJECTED`.
 
 ### 7.16 SigmaMboEvent  (`on_mbo`, `ctx.subscribe_mbo`)
-One market-by-order book event, exactly as the feed published it. The engine keeps
-no book for the strategy and does not report which price level changed: maintain
-your own book keyed by `order_key`, or read the aggregated depth instead.
+One market-by-order (L3) event, exactly as the feed published it: one change to one
+order. The current book is `ctx.instrument(sym).orderBookDepth` (L2 levels, each
+with its queue of orders under the same `order_key` — see below); keep your own
+book from these events only if you need more than the top 10 levels.
 Plain snapshot (a tuple in field order symbol, action, order_key, is_buy, price, size, ts_event) — safe to keep after the callback.
 
 `symbol:str` (resolved outright contract, e.g. `"ESZ5"` — never the continuous alias) · `action:str` (`ADD` `MODIFY` `REMOVE` `CLEAR`) · `order_key:str` (empty for CLEAR) · `price:float` · `size:float` · `is_buy:bool` · `side:str` (`"BID"`|`"ASK"`) · `ts_event:int(ns)?` · `ts_init:int(ns)?` · `time/time_utc:datetime?`
@@ -1613,6 +1618,20 @@ class BookStrategy:
             side = self.bids if m.is_buy else self.asks
             side[m.price] = side.get(m.price, 0.0) + m.size
 ```
+
+Reading the queue at the touch from the instrument's depth:
+
+```python
+        depth = ctx.instrument("ES.c.0", AssetType.FUTURES).orderBookDepth
+        if depth is not None and depth.isValid:
+            best = depth.bids[0]                   # L2 level: best.price, best.size, best.count
+            for pos, o in enumerate(best.orders):  # its queue, front first
+                ...                                # pos, o.order_key, o.size
+```
+
+Depth snapshots and MBO events reach the strategy on separate paths, so inside
+`on_mbo` the depth can be a few events ahead of or behind the event being
+handled; match orders between them by `order_key`, not by timing.
 
 ## 8. Portfolio API  (`SigmaPortfolio` and `SigmaGlobalPortfolio` share this surface)
 

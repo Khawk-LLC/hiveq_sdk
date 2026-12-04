@@ -4,10 +4,11 @@ from hiveq.flow.utils.timezone_utils import get_configured_timezone as get_confi
 class SigmaMboEvent:
     """One market-by-order (MBO) book event, exactly as the feed published it:
     an add / modify / remove of a single resting order, or a clear of the whole
-    book for the symbol. The engine keeps no book for the strategy and does not
-    say which price level changed -- build the book from these events (key the
-    orders by ``order_key``), or read ``ctx.instrument(...)``'s aggregated depth
-    instead.
+    book for the symbol (L3). The current book is
+    ``ctx.instrument(...).orderBookDepth``: the top L2 levels, each with its
+    queue (``level.orders``: the orders at that price, front first, under the
+    same ``order_key``) -- so the event's ``order_key`` says which entry of
+    which queue changed.
 
     A plain snapshot (a tuple: symbol, action, order_key, is_buy, price, size,
     ts_event) -- safe to keep after the callback.
