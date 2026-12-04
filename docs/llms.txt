@@ -9,7 +9,7 @@ Reference appendix rather than guessing — the platform fetches the data at run
 
 # HiveQ Flow — Canonical API Specification
 
-- **package**: `hiveq-sdk` · **import root**: `hiveq.flow` · **version**: `1.0.10`
+- **package**: `hiveq-sdk` · **import root**: `hiveq.flow` · **version**: `1.0.11`
 - **python**: `>=3.11`
 - **scope of this doc**: backtest authoring · reading results · remote deploy + observability. (Live trading is out of scope here.)
 - **how to read this**: this is a reference spec, not a tutorial — one file, sections §0–§16 plus a Data Reference appendix. Signatures are exact. Defaults are exact. Enum `.value` strings are exact. Use the field tables in §7 to know what `event.data()` returns — it is otherwise untyped. Read §0 first, always — it's short and every other section assumes it. Prose refers to sections as `§N`; jump to one by searching for a line starting `## N.`.
@@ -392,7 +392,10 @@ add / modify / remove (or a whole-book clear) exactly as the feed published it
 (L3). The current book is `ctx.instrument(sym).orderBookDepth`: the top L2
 levels, each with its queue (`level.orders`, front first, under the same
 `order_key`), so `on_mbo` says which order changed and the depth shows where it
-stood. A liquid CME contract produces
+stood. Level queues (`level.orders`, `OrderBookOrder`) need an engine built
+from Sigma `alpha_release` d865f772 (2026-12-04) or later: on an older executor
+`level.orders` raises `AttributeError`, while the L2 fields (`price`, `size`,
+`count`) work on both. A liquid CME contract produces
 hundreds of events per second, so keep `on_mbo` cheap. In backtest the MBO
 replay covers the contracts and window of the `fut_trades` request, so
 subscribe trades for the same symbol too.
@@ -1553,6 +1556,8 @@ signal = json.loads(normalized)
 `symbol:str` · `last_bar:Bar?` · `multiplier:float` · `exchange` · `min_tick:float` · `asset_type:AssetType` · `current_contract:str`(resolved contract for continuous) · `security_details` · `native_instrument_id` · `orderBookDepth:OrderBookDepth?` · `hasOrderBookDepth:bool` · `tradeStats:SigmaTradeStats?`(`symbol,open,high,low,close,volume,prev_close`)
 
 `orderBookDepth` is the L2 book: `bids`/`asks` are the top 10 levels (`price`, `size`, `count`), best first; `bestBid`/`bestAsk`/`bestBidSize`/`bestAskSize`, `isValid`. Each level's `orders` is its queue — the L3 orders at that price, front first, as `order_key` + `size` (the same `order_key` `on_mbo` reports); empty when the feed has no per-order data. A level exists only while its queue has orders.
+
+There is a book only when the run has a depth source: in a backtest, `enable_mbo` with `DepthPaperBroker` (§3.1.1); in LiveSim, a container with a depth feed (e.g. `livesim-futures-depth`; §3.3 "Containers"). Until the first depth snapshot `orderBookDepth` is `None` and `hasOrderBookDepth` is `False` — check it before reading the book. Each read returns the latest snapshot; `isSameSnapshot(previous)` tells whether it changed since a depth you kept.
 
 ### 7.11 IndexPrice
 `symbol:str` · `price:float` · `ts_event:int` · `ts_init:int`
