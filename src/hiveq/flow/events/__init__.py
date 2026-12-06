@@ -13,6 +13,7 @@ Market Data Events
 - **BarEvent**: OHLCV bar data received (price bars)
 - **TradeEvent**: Trade tick data received (on_trade callback)
 - **QuoteEvent**: Quote tick data received (on_quote callback)
+- **MboEvent**: Market-by-order book event, one order add/modify/remove/clear (on_mbo callback; opt in with ctx.subscribe_mbo)
 - **SnapEvent**: Options snapshot data received (on_snap callback)
 - **CustomDataEvent**: Custom user-defined data events
 
@@ -138,6 +139,7 @@ from .event_types import (
     ParamChange,
     ParamChangeEvent,
     MultilegEvent,
+    MboEvent,
 )
 
 __all__ = [
@@ -159,4 +161,5 @@ __all__ = [
     "ParamChange",
     "ParamChangeEvent",
     "MultilegEvent",
+    "MboEvent",
 ]

@@ -9,7 +9,7 @@ Reference appendix rather than guessing — the platform fetches the data at run
 
 # HiveQ Flow — Canonical API Specification
 
-- **package**: `hiveq-sdk` · **import root**: `hiveq.flow` · **version**: `1.0.10`
+- **package**: `hiveq-sdk` · **import root**: `hiveq.flow` · **version**: `1.0.11`
 - **python**: `>=3.11`
 - **scope of this doc**: backtest authoring · reading results · remote deploy + observability. (Live trading is out of scope here.)
 - **how to read this**: this is a reference spec, not a tutorial — one file, sections §0–§16 plus a Data Reference appendix. Signatures are exact. Defaults are exact. Enum `.value` strings are exact. Use the field tables in §7 to know what `event.data()` returns — it is otherwise untyped. Read §0 first, always — it's short and every other section assumes it. Prose refers to sections as `§N`; jump to one by searching for a line starting `## N.`.
@@ -23,9 +23,9 @@ Reference appendix rather than guessing — the platform fetches the data at run
 | 4 | Strategy contract — the class shape (`__init__`/`on_start`/`on_bar`/`on_order`/...), lifecycle facts (init-once, on_start-per-calendar-day). |
 | 5 | Context API — `ctx` (`SigmaContext`): subscriptions, order placement + sizing helpers, order management, position/order queries, portfolio accessors, instrument, time, timers, event logging, executors (POV/TWAP/VWAP/AUCTION), multileg (spread) orders (§5.3.1). Largest section — by far the most common single lookup. |
 | 6 | The `Event` object — the small wrapper every callback receives. |
-| 7 | Event payloads — what `event.data()` returns, per `event.type`. The field tables (SigmaBar, SigmaPosition, SigmaOrder, SigmaFill, SigmaTradeTick, SigmaQuoteTick, SigmaSnapData, TimerEventData, SigmaCustomData, SigmaInstrument, IndexPrice, Rollover, EXECUTOR_EVENT/SECURITY_EVENT, SigmaMultilegEvent/SigmaMultilegOrder). |
+| 7 | Event payloads — what `event.data()` returns, per `event.type`. The field tables (SigmaBar, SigmaPosition, SigmaOrder, SigmaFill, SigmaTradeTick, SigmaQuoteTick, SigmaSnapData, TimerEventData, SigmaCustomData, SigmaInstrument, IndexPrice, Rollover, EXECUTOR_EVENT/SECURITY_EVENT, SigmaMultilegEvent/SigmaMultilegOrder, SigmaMboEvent). |
 | 8 | Portfolio API — `SigmaPortfolio` / `SigmaGlobalPortfolio` shared surface. |
-| 9 | `data_configs` schema — `type='hiveq_historical'` and `type='csv'`, dataset/schema catalog pointers; §9.4 the backtest fill model (which bar fills an order, when acks arrive, bar vs tick mode). |
+| 9 | `data_configs` schema — `type='hiveq_historical'` and `type='csv'`, dataset/schema catalog pointers; §9.4 the backtest fill model (which bar fills an order, when acks arrive, bar vs tick mode); §9.5 `type='hiveq'` live custom data for LiveSim (topic + key). |
 | 10 | Results — `Run` handle, `report()`, `positions()`/`trades()`/`tearsheet()`/`event_logs()`/`logs()`, quantstats, phantom-PnL canary checks. |
 | 11 | Remote deploy + observability (`hiveq.flow.jobs`) — generic `submit`/observe, plus `deploy_job` (§11.6) for deploying an arbitrary fetch/compute/publish script with `requirements` and a recurring `Schedule`; training jobs (§11.7): the 5 MiB request limit, training-data uploads and reusing data by input id. |
 | 12 | Enums — exact members and `.value` strings. |
@@ -384,6 +384,21 @@ and `end_date`. Subscribe to trades and quotes in `on_start`. The BBO option
 continues to drive `on_trade`. L3 does not generate trades in this setup.
 Optional `bars_1m` may accompany trades for analytics; keep the trade schema
 so bars do not become a synthetic fill source.
+
+**Raw MBO events in the strategy (opt-in).** With `enable_mbo` on, a strategy
+can also receive every market-by-order event: call `ctx.subscribe_mbo([...])`
+in `on_start` and define `on_mbo` (§4, §7.16). Each event is one order's
+add / modify / remove (or a whole-book clear) exactly as the feed published it
+(L3). The current book is `ctx.instrument(sym).orderBookDepth`: the top L2
+levels, each with its queue (`level.orders`, front first, under the same
+`order_key`), so `on_mbo` says which order changed and the depth shows where it
+stood. Level queues (`level.orders`, `OrderBookOrder`) need an engine built
+from Sigma `alpha_release` d865f772 (2026-12-04) or later: on an older executor
+`level.orders` raises `AttributeError`, while the L2 fields (`price`, `size`,
+`count`) work on both. A liquid CME contract produces
+hundreds of events per second, so keep `on_mbo` cheap. In backtest the MBO
+replay covers the contracts and window of the `fut_trades` request, so
+subscribe trades for the same symbol too.
 
 `latency_millis=20` is paper-broker order/cancel execution latency, not a
 market-data delay or an exchange timestamp adjustment. Trades use their
@@ -927,6 +942,7 @@ class MyStrategy:
 | `on_bar` | `BAR` | `SigmaBar` (§7.1) |
 | `on_trade` | `TRADE` | `SigmaTradeTick` (§7.5) |
 | `on_quote` | `QUOTE` | `SigmaQuoteTick` (§7.6) |
+| `on_mbo` | `MBO` | `SigmaMboEvent` (§7.16) — one market-by-order book event, as published; only after `ctx.subscribe_mbo` and with `enable_mbo` (§3.1.1) |
 | `on_snap` | `SNAP` | `SigmaSnapData` (§7.7) |
 | `on_order` | `ORDER`, `ORDER_SUBMITTED/ACCEPTED/UPDATED/REJECTED/PARTIALLY_FILLED/FILLED/CANCELED/CANCEL_REJECTED/MODIFY_REJECTED` | `SigmaOrder` (§7.3) |
 | `on_position` | `POSITION`, `POSITION_OPENED/CHANGED/CLOSED` | `SigmaPosition` (§7.2) |
@@ -962,6 +978,7 @@ class MyStrategy:
 ```python
 ctx.subscribe_bars(symbols: List[str], asset_type: AssetType = None, interval: str = "1m")
 ctx.subscribe_quotes(symbols: Optional[List[str]], asset_type: AssetType = AssetType.EQUITY)
+ctx.subscribe_mbo(symbols: List[str], asset_type: AssetType = AssetType.FUTURES)  # raw market-by-order events -> on_mbo (§7.16); opt-in, needs enable_mbo (§3.1.1)
 ctx.subscribe_trades(symbols: List[str], asset_type: AssetType = AssetType.EQUITY)  # trades; eq_trades/fut_trades rows carry bid/ask, so quotes arrive too (on_quote)
 #   SUBSCRIPTIONS DO NOT DOUBLE-COUNT. subscribe_trades and subscribe_quotes are the
 #   same call — each registers the symbol's instrument once, and registration is
@@ -972,7 +989,8 @@ ctx.subscribe_trades(symbols: List[str], asset_type: AssetType = AssetType.EQUIT
 #   The only real duplication risk is listing two overlapping tick schemas in
 #   data_configs — use exactly one tick schema (eq_trades OR fut_trades) per symbol.
 ctx.subscribe_data(data_id: str, signals: List[str] = None)               # custom / signal data → on_custom_data
-#   data_id must match the 'id' field in data_configs (CSV or HIVEQ_QUANT_SIGNALS).
+#   data_id must match the 'id' field in data_configs (CSV or HIVEQ_QUANT_SIGNALS;
+#   in LiveSim, the 'id' of a type='hiveq' topic entry, §9.5).
 #   For historical HIVEQ_QUANT_SIGNALS filtering, put signal names in the
 #   matching data_configs entry's 'symbols' list. The optional signals argument
 #   is a subscription hint used by runtimes that support dynamic prefetch; do
@@ -1485,6 +1503,7 @@ event.time_utc    -> Optional[datetime] # UTC
 | `EXECUTOR_EVENT` | executor lifecycle payload (opaque) | 7.13 |
 | `SECURITY_EVENT` | security/reference payload (opaque) | 7.13 |
 | `MULTILEG` | `SigmaMultilegEvent` | 7.15 |
+| `MBO` | `SigmaMboEvent` | 7.16 |
 
 ### 7.1 SigmaBar
 `symbol:str` · `open:float` · `high:float` · `low:float` · `close:float` · `volume:float` · `interval:str`(human-readable: `'1d'` / `'1m'` / `'1s'` — matches the available bar schemas; no `'1h'`) · `interval_millis:int`(`86400000` / `60000` / `1000`) · `ts_event:int(ns, close)` · `ts_init:int(ns, open)` · `time:datetime?` · `time_utc:datetime?`
@@ -1534,7 +1553,11 @@ signal = json.loads(normalized)
 ```
 
 ### 7.10 SigmaInstrument  (`ctx.instrument(symbol, asset_type)`)
-`symbol:str` · `last_bar:Bar?` · `multiplier:float` · `exchange` · `min_tick:float` · `asset_type:AssetType` · `current_contract:str`(resolved contract for continuous) · `security_details` · `native_instrument_id` · `orderBookDepth` · `hasOrderBookDepth:bool` · `tradeStats:SigmaTradeStats?`(`symbol,open,high,low,close,volume,prev_close`)
+`symbol:str` · `last_bar:Bar?` · `multiplier:float` · `exchange` · `min_tick:float` · `asset_type:AssetType` · `current_contract:str`(resolved contract for continuous) · `security_details` · `native_instrument_id` · `orderBookDepth:OrderBookDepth?` · `hasOrderBookDepth:bool` · `tradeStats:SigmaTradeStats?`(`symbol,open,high,low,close,volume,prev_close`)
+
+`orderBookDepth` is the L2 book: `bids`/`asks` are the top 10 levels (`price`, `size`, `count`), best first; `bestBid`/`bestAsk`/`bestBidSize`/`bestAskSize`, `isValid`. Each level's `orders` is its queue — the L3 orders at that price, front first, as `order_key` + `size` (the same `order_key` `on_mbo` reports); empty when the feed has no per-order data. A level exists only while its queue has orders.
+
+There is a book only when the run has a depth source: in a backtest, `enable_mbo` with `DepthPaperBroker` (§3.1.1); in LiveSim, a container with a depth feed (e.g. `livesim-futures-depth`; §3.3 "Containers"). Until the first depth snapshot `orderBookDepth` is `None` and `hasOrderBookDepth` is `False` — check it before reading the book. Each read returns the latest snapshot; `isSameSnapshot(previous)` tells whether it changed since a depth you kept.
 
 ### 7.11 IndexPrice
 `symbol:str` · `price:float` · `ts_event:int` · `ts_init:int`
@@ -1563,6 +1586,57 @@ Plain snapshots — safe to keep after the callback.
 **SigmaMultilegLegState**: `leg_ref_id:str` · `symbol:str` · `side:OrderSide` · `ratio:int` · `open_close:str` · `filled_qty:float` (contracts) · `avg_price:float`.
 
 Order of events for one execution: one `LEG_FILL` per leg (the last one already shows `status` FILLED / PARTIALLY_FILLED), then `FILLED` or `PARTIALLY_FILLED`. Each package ends with exactly one of `FILLED`, `CANCELLED`, `REJECTED`. `cancel_multileg_order` / `modify_multileg_order` return `False` when the package is no longer open (already filled or cancelled), before `ACCEPTED`, or while a cancel is pending. Live, a cancel that races a venue fill gets the fills first (booked), then `CANCEL_REJECTED`.
+
+### 7.16 SigmaMboEvent  (`on_mbo`, `ctx.subscribe_mbo`)
+One market-by-order (L3) event, exactly as the feed published it: one change to one
+order. The current book is `ctx.instrument(sym).orderBookDepth` (L2 levels, each
+with its queue of orders under the same `order_key` — see below); keep your own
+book from these events only if you need more than the top 10 levels.
+Plain snapshot (a tuple in field order symbol, action, order_key, is_buy, price, size, ts_event) — safe to keep after the callback.
+
+`symbol:str` (resolved outright contract, e.g. `"ESZ5"` — never the continuous alias) · `action:str` (`ADD` `MODIFY` `REMOVE` `CLEAR`) · `order_key:str` (empty for CLEAR) · `price:float` · `size:float` · `is_buy:bool` · `side:str` (`"BID"`|`"ASK"`) · `ts_event:int(ns)?` · `ts_init:int(ns)?` · `time/time_utc:datetime?`
+
+- `ADD` — a new resting order (an ADD for a key already in your book replaces it).
+- `MODIFY` — the order's price and/or size changed; `price`/`size` are the new values. Size `0` means it left the book.
+- `REMOVE` — cancelled or fully traded away. `price`/`size` are not set: look the order up by `order_key`.
+- `CLEAR` — drop every order for `symbol`. Sent first when a book starts or resets (session start, feed resync), followed by the resting orders as `ADD`s in queue order.
+- `ts_event` is set on every event: the exchange stamp in backtests; live, the exchange transaction time when the feed sends it, else the time the update was received. `ctx.now()` is **not** advanced by MBO events — use `ts_event`.
+
+```python
+class BookStrategy:
+    def on_start(self, ctx, event):
+        ctx.subscribe_trades(["ES.c.0"], asset_type=AssetType.FUTURES)
+        ctx.subscribe_mbo(["ES.c.0"])
+        self.orders, self.bids, self.asks = {}, {}, {}
+
+    def on_mbo(self, ctx, event):
+        m = event.data()
+        if m.action == "CLEAR":
+            self.orders.clear(); self.bids.clear(); self.asks.clear(); return
+        old = self.orders.pop(m.order_key, None)
+        if old:
+            side = self.bids if old[2] else self.asks
+            side[old[0]] -= old[1]
+            if side[old[0]] <= 0: del side[old[0]]
+        if m.action in ("ADD", "MODIFY") and m.size > 0:
+            self.orders[m.order_key] = (m.price, m.size, m.is_buy)
+            side = self.bids if m.is_buy else self.asks
+            side[m.price] = side.get(m.price, 0.0) + m.size
+```
+
+Reading the queue at the touch from the instrument's depth:
+
+```python
+        depth = ctx.instrument("ES.c.0", AssetType.FUTURES).orderBookDepth
+        if depth is not None and depth.isValid:
+            best = depth.bids[0]                   # L2 level: best.price, best.size, best.count
+            for pos, o in enumerate(best.orders):  # its queue, front first
+                ...                                # pos, o.order_key, o.size
+```
+
+Depth snapshots and MBO events reach the strategy on separate paths, so inside
+`on_mbo` the depth can be a few events ahead of or behind the event being
+handled; match orders between them by `order_key`, not by timing.
 
 ## 8. Portfolio API  (`SigmaPortfolio` and `SigmaGlobalPortfolio` share this surface)
 
@@ -1651,7 +1725,7 @@ Keep the source name and the selected signal names distinct:
 ```text
 id       = user-chosen logical source name; referenced by ctx.subscribe_data()
 symbols  = existing signal names selected from the historical dataset
-key      = live transport topic key; normally supplied by deployment metadata
+key      = live distributor key in a LiveSim 'hiveq' entry's topic_configs (§9.5)
 ```
 
 For example, `id='my_signals'` names the configured source, while
@@ -1865,6 +1939,56 @@ The subscribed data selects how the paper broker fills orders (§A.3): **bar mod
 **Tick mode.** Orders are processed against the recorded trade stream, including the bid/ask carried on it, after the paper broker's simulated execution latency (20 ms by default). A MARKET buy fills at the ask and a sell at the bid as of the fill time, not at a trade print; fills typically land a few tens of milliseconds after the send (AAPL at the open: 33 ms and 77 ms). `ORDER_SUBMITTED` / `ORDER_ACCEPTED` / `ORDER_FILLED` arrive together, stamped with the fill time. Use tick mode when callback timing or intra-minute prices matter. Adding a bars schema next to a trades schema keeps tick fills: bars then only drive `on_bar`.
 
 ---
+
+### 9.5 `type='hiveq'` — live custom data (LiveSim, Python and native)
+
+LiveSim does **not** read `hiveq_historical` entries: its deploy accepts only
+`type` `'hiveq'`, `'csv'` and `'live'`, so the backtest shape of a custom/signal
+source is rejected (400). A live custom-data source subscribes to a
+**distributor topic** instead of querying a dataset. Keep the same `id` in both
+so the strategy code does not change between backtest and LiveSim.
+
+```python
+# Backtest (§9.1): query the dataset
+{'type': 'hiveq_historical', 'id': 'early_imb',
+ 'dataset': 'HIVEQ_US_EQ', 'schema': ['early_imbalance'], 'symbols': ['JPM', 'IBM']}
+
+# LiveSim: subscribe to the live topic, one topic_configs entry per key
+{'type': 'hiveq', 'id': 'early_imb',
+ 'topic_configs': [
+     {'topic': 'market_data.equity.early_imb', 'key': 'JPM'},
+     {'topic': 'market_data.equity.early_imb', 'key': 'IBM'},
+ ]}
+```
+
+| key | type | notes |
+|---|---|---|
+| `type` | str | `'hiveq'` |
+| `id` | str | logical source id; must equal `ctx.subscribe_data(data_id=...)` (Python) or the id a native strategy passes to `registerUserData` / its data-id param. Unique per deployment. No commas, brackets or newlines. |
+| `topic_configs` | list[dict] | each `{'topic': str, 'key': str}`. `key` is the publisher's row key (usually the trading symbol). Use **one topic per `id`**; repeat the entry once per key. Native also accepts `'keys': [...]` on an entry. |
+| `payload_filters` | dict (opt) | **Python LiveSim only**: `{column: value}` equality filters on the row payload. Native deployments reject it. |
+| `enabled` | bool (opt) | default `True`; `False` drops the entry. |
+| `host` / `port` / `transport` | (opt) | **omit**. The platform routes to its own distributor. Only set them when told to use a specific endpoint; native supports `transport='websocket'` only. |
+
+Rows arrive at `on_custom_data` (Python, §7.9: `event.data().column_data(name)`)
+or `onUserData` (native) exactly as in a backtest.
+
+Rules an agent must follow:
+- Never invent topic names: use the topic the data publisher documents (e.g.
+  `market_data.equity.early_imb` for the early imbalance feed, 13:59–15:50 ET).
+  `dataset`/`schema`/`symbols`/`filters` are **historical** keys and do nothing
+  on a live `'hiveq'` entry.
+- Keys must be explicit. An empty `topic_configs` or an entry without `key`
+  is rejected.
+- Do not add a market-data entry to pick a feed: the LiveSim container owns its
+  market data, and source keys from the deployer are ignored.
+- On native (C++ plugin) LiveSim the platform converts each entry to Sigma's
+  internal form, which is what appears in engine logs:
+  `{'type': 'live', 'data_type': 'custom', 'id': 'early_imb', 'filters':
+  {'adapter': 'HiveQUserDataAdapter', 'passThrough': 'true',
+  'distributorTransport': 'websocket',
+  'distributorTopic': 'market_data.equity.early_imb', 'subscribeKeys': 'JPM,IBM'}}`.
+  Write the `'hiveq'` form; you do not hand-write this one.
 
 ## 10. Results
 
@@ -2253,7 +2377,7 @@ from hiveq.flow.config import EventType, AssetType, DataType, EventLogType, OMST
 from hiveq.flow.trading_types import OrderType, OrderSide, OrderStatus, MarketCenter, PegType, FixTag, ExecInst
 ```
 
-**EventType** (`.value` == name): `START STOP BAR BAR_1_MIN BAR_5_MIN BAR_15_MIN BAR_30_MIN BAR_1_HOUR BAR_1_DAY TICK TRADE QUOTE SNAP ORDER ORDER_SUBMITTED ORDER_ACCEPTED ORDER_REJECTED ORDER_FILLED ORDER_CANCELED ORDER_DENIED ORDER_EMULATED ORDER_EXPIRED ORDER_INITIALIZED ORDER_PENDING_CANCEL ORDER_PENDING_UPDATE ORDER_UPDATED ORDER_TRIGGERED ORDER_RELEASED ORDER_CANCEL_REJECTED ORDER_MODIFY_REJECTED ORDER_PARTIALLY_FILLED POSITION POSITION_OPENED POSITION_CHANGED POSITION_CLOSED CUSTOM_DATA TIMER INDEX_PRICE ROLLOVER IMBALANCE EXECUTOR_EVENT SECURITY_EVENT PARAM_CHANGE MULTILEG`
+**EventType** (`.value` == name): `START STOP BAR BAR_1_MIN BAR_5_MIN BAR_15_MIN BAR_30_MIN BAR_1_HOUR BAR_1_DAY TICK TRADE QUOTE SNAP ORDER ORDER_SUBMITTED ORDER_ACCEPTED ORDER_REJECTED ORDER_FILLED ORDER_CANCELED ORDER_DENIED ORDER_EMULATED ORDER_EXPIRED ORDER_INITIALIZED ORDER_PENDING_CANCEL ORDER_PENDING_UPDATE ORDER_UPDATED ORDER_TRIGGERED ORDER_RELEASED ORDER_CANCEL_REJECTED ORDER_MODIFY_REJECTED ORDER_PARTIALLY_FILLED POSITION POSITION_OPENED POSITION_CHANGED POSITION_CLOSED CUSTOM_DATA TIMER INDEX_PRICE ROLLOVER IMBALANCE EXECUTOR_EVENT SECURITY_EVENT PARAM_CHANGE MULTILEG MBO`
 
 **AssetType**: `EQUITY OPTIONS FUTURES CRYPTO INDEX`
 
@@ -2825,7 +2949,7 @@ These names are separate and are not interchangeable:
 | logical source `id` | `SignalTest`, `es_mm_zones` | `ctx.subscribe_data(id)` or a strategy's `zoneSignalDataId` |
 | historical selector | `Prillach_MC_ES`, `intraday_ES_zones_2_v1`, or `ES.v.0` | `data_configs[].symbols` |
 | dataset/schema | `HIVEQ_QUANT_SIGNALS` / `signals` | chooses the registered data source |
-| live transport key/topic | deployment-specific | live distributor metadata; normally not configured by a historical backtest user |
+| live topic / key | `market_data.equity.early_imb` / `JPM` | LiveSim only: `{'type': 'hiveq', 'id': ..., 'topic_configs': [{'topic': ..., 'key': ...}]}` (§9.5) |
 
 The analytics sources are also distinct:
 

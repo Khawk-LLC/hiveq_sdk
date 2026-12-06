@@ -62,6 +62,16 @@ FIXTURES: dict[str, dict[str, Fixture | None]] = {
             note="same 6 rows as vm, so both profiles assert identical delivery",
         ),
     },
+    # HIVEQ_US_EQ / early_imbalance read as custom data (on_custom_data). The
+    # staging day was cross-checked row for row against the live Kafka topic
+    # market_data.equity.early_imb: TEL 22 rows, GGB 19 rows, identical values.
+    "early_imbalance": {
+        "vm": None,  # not measured on vm
+        "staging": Fixture(
+            "TEL", "2026-11-30", "2026-11-30",
+            note="TEL 22 / GGB 19 rows, 13:59-15:50 ET, matched to live Kafka",
+        ),
+    },
     "quant_features_v3": {
         "vm": None,  # schema absent from qa_quant_001 entirely
         "staging": Fixture(
