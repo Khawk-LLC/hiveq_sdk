@@ -36,6 +36,7 @@ stubs; the canonical reference is the single-file spec at
 | File | Shape | Teaches |
 |---|---|---|
 | [`run_l3_backtest.py`](run_l3_backtest.py) | one passive MES order | single-day recorded-trade + L3 backtest with DepthPaperBroker, automatic cache download and 20 ms execution latency |
+| [`mbo_order_flow.py`](mbo_order_flow.py) | MES order-flow join at the bid | raw market-by-order events: `enable_mbo` + `ctx.subscribe_mbo` → `on_mbo` / `SigmaMboEvent` (ADD/MODIFY/REMOVE/CLEAR, `order_key` lookup for REMOVE, `ts_event` timing), plus `orderBookDepth` levels and their queues (`level.orders`) (§3.1.1, §7.16) |
 | `futures_continuous_rollover.py` | futures breakout | continuous-contract subscription, `enable_auto_rollover`, `on_rollover` (§7.12) |
 | `futures_session.py` | futures session window | CME Globex session 18:00→17:00 ET via `BacktestConfig(session_start/session_end)` (R6) |
 | `activ_dynamic_bars_es.py` | ACTIV livesim bar smoke test | ES 1-second + 1-minute dynamic bar subscriptions, with every bar written to event logs |
