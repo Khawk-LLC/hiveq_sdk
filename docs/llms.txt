@@ -1638,6 +1638,9 @@ Depth snapshots and MBO events reach the strategy on separate paths, so inside
 `on_mbo` the depth can be a few events ahead of or behind the event being
 handled; match orders between them by `order_key`, not by timing.
 
+The complete runnable version, an MES order-flow strategy that handles every action and
+reads the level queues once per window, is `examples/mbo_order_flow.py`.
+
 ## 8. Portfolio API  (`SigmaPortfolio` and `SigmaGlobalPortfolio` share this surface)
 
 ```python
