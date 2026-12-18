@@ -54,7 +54,7 @@ SAMPLES = 5
 MBO_LAG_EVENTS = 64               # events a new snapshot may run ahead of on_mbo
 
 
-class MboMirror:
+class SdkT82MboMirror:
     """The book of one contract, rebuilt from on_mbo alone."""
     __slots__ = ("orders", "bids", "asks")
 
@@ -132,7 +132,7 @@ class SdkT82:
                           "matched": 0, "matched_late": 0, "mismatched": 0, "unresolved": 0,
                           "no_queue": 0},
                   "samples": {"crossed": [], "bad_ladder": [], "outside": [], "mbo_mismatch": []}}
-        self.mirrors = {}           # contract -> MboMirror
+        self.mirrors = {}           # contract -> SdkT82MboMirror
         self.last_snap = {}         # contract -> last OrderBookDepth seen in on_mbo
         self.pending = {}           # contract -> [snapshot, events tried]
         self.last_key = None
@@ -197,7 +197,7 @@ class SdkT82:
         sym = m.symbol
         mirror = self.mirrors.get(sym)
         if mirror is None:
-            mirror = self.mirrors[sym] = MboMirror()
+            mirror = self.mirrors[sym] = SdkT82MboMirror()
             st["symbols"].append(sym)
 
         # Compare before applying this event: a snapshot closes the packet the
