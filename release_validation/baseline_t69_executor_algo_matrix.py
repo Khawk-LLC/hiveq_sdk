@@ -187,6 +187,14 @@ class SdkT69:
             for index, (algo, handle) in enumerate(self.handles.items()):
                 if index == 0:
                     self.state["stop_attempted"]["handle"] = True
+                    # As for the id path: an executor already terminal cannot
+                    # be stopped, so False there is not a defect.
+                    try:
+                        self.state["state_at_stop"][algo] = str(
+                            ctx.executor_state(handle)
+                        )
+                    except Exception as exc:               # noqa: BLE001
+                        self.state["state_at_stop"][algo] = f"raised: {str(exc)[:60]}"
                     try:
                         self.state["stopped_by_handle"][algo] = bool(
                             ctx.stop_executor(handle)
@@ -296,8 +304,11 @@ if __name__ == "__main__":
         "executor_state_queryable": bool(state["state_by_handle"]),
         "executor_stopped_by_handle": (
             state["stop_attempted"]["handle"]
-            and all(state["stopped_by_handle"].values())
             and bool(state["stopped_by_handle"])
+            and all(
+                stopped or state["state_at_stop"].get(algo, "") in TERMINAL_STATES
+                for algo, stopped in state["stopped_by_handle"].items()
+            )
         ),
         # Attempted on the second executor; the flag is what makes the empty
         # case a failure to exercise the path rather than a silent pass. An
